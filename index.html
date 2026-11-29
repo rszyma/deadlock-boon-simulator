@@ -1,0 +1,335 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Deadlock Boon Simulator</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Open+Sans:wght@500;600;700;800&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg1: #2b3a55;
+    --bg2: #1d273a;
+    --panel: #1a2232;
+    --panel-line: #263149;
+    --row-a: #0d1219;
+    --row-b: #121925;
+    --cell: #1c2330;
+    --cream: #f3ead8;
+    --ink: #17130f;
+    --text: #efe6d3;
+    --muted: #8b95a8;
+    --purple: #b07cf2;
+    --grey: #c9c2b4;
+    --ap: #8fdc6a;
+    --souls: #49d8a8;
+    --red: #b8402f;
+    --font: "Open Sans", "Segoe UI", system-ui, sans-serif;
+  }
+  * { box-sizing: border-box; }
+  html { background: var(--bg2); }
+  body {
+    margin: 0; min-height: 100vh; color: var(--text); font: 600 15px/1.4 var(--font);
+    background: radial-gradient(ellipse 120% 80% at 50% 110%, var(--bg1), var(--bg2) 70%);
+    display: flex; justify-content: center; padding: 32px 16px 48px;
+  }
+  main { width: 100%; max-width: 860px; display: grid; gap: 16px; }
+
+  .panel { background: var(--panel); border: 1px solid var(--panel-line); border-radius: 4px; padding: 14px 16px 16px; }
+  .ptitle { display: flex; align-items: center; justify-content: space-between; margin: 0 0 12px; font: 700 17px var(--font); color: var(--text); }
+  .ptitle small { font: 600 13px var(--font); color: var(--muted); }
+
+  /* ---------- top stats ---------- */
+  .stats { display: flex; flex-wrap: wrap; gap: 28px; align-items: flex-end; }
+  .stat .k { font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: .08em; }
+  .stat .v { font-size: 26px; font-weight: 800; font-variant-numeric: tabular-nums; line-height: 1.15; }
+  .stat.souls .v { color: var(--souls); }
+  .stat.ap .v { color: var(--ap); }
+  .stat.unl .v { color: var(--purple); }
+  .bar { flex: 1 1 180px; min-width: 160px; padding-bottom: 6px; }
+  .bar .track { height: 6px; border-radius: 3px; background: var(--row-a); overflow: hidden; }
+  .bar .fill { height: 100%; background: var(--souls); transition: width .2s; }
+  .bar .lbl { display: flex; justify-content: space-between; font-size: 12px; color: var(--muted); margin-top: 5px; }
+
+  /* ---------- buttons (in-game Save / Cancel style) ---------- */
+  .controls { display: flex; gap: 12px; flex-wrap: wrap; align-items: center; }
+  .btn {
+    font: 700 17px var(--font); padding: 9px 22px; border-radius: 999px; cursor: pointer;
+    color: var(--text); background: transparent; border: 2px solid var(--red);
+    box-shadow: inset 0 0 0 2px #11151c;
+  }
+  .btn.primary {
+    color: #231d15; border-color: #e8dfcd;
+    background: linear-gradient(180deg, #d9d0bf, #b1a690);
+  }
+  .btn:hover:not(:disabled) { filter: brightness(1.1); }
+  .btn:disabled { opacity: .4; cursor: not-allowed; }
+  .hint { margin-left: auto; color: var(--muted); font-size: 13px; }
+  .hint kbd { font: 700 11px var(--font); background: #5a6272; color: #e9edf3; border-radius: 3px; padding: 1px 6px; }
+
+  /* ---------- ability bar (HUD) ---------- */
+  .hud { display: flex; justify-content: center; gap: 22px; padding: 18px 0 6px; flex-wrap: wrap; }
+  .ab { background: none; border: 0; padding: 0; font: inherit; color: inherit; text-align: center; cursor: default; position: relative; width: 96px; }
+  .ab .ring { position: relative; width: 84px; height: 84px; margin: 0 auto; border-radius: 50%; }
+  .ab .disc {
+    position: absolute; inset: 4px; border-radius: 50%; background: var(--cream); overflow: hidden;
+    display: grid; place-items: center; transition: background .15s, opacity .15s;
+    box-shadow: 0 3px 8px rgba(0,0,0,.45);
+  }
+  .ab .num { font: 800 38px/1 var(--font); color: var(--ink); }
+  .ab .tiers { display: flex; justify-content: center; gap: 6px; margin-top: 16px; }
+  .ab .tiers i { width: 9px; height: 9px; transform: rotate(45deg); border: 1.5px solid #59627a; background: transparent; }
+  .ab .tiers i.on { background: var(--grey); border-color: var(--grey); }
+  .ab .next { font-size: 12px; color: var(--muted); margin-top: 6px; min-height: 17px; white-space: nowrap; }
+
+  /* locked: dark disc, grey art (like the locked ult in-game) */
+  .ab.locked .disc { background: #1b1f26; }
+  .ab.locked .num { color: #5d626b; }
+
+  /* actionable: spiky selection ring + clickable */
+  .ab.can { cursor: pointer; }
+  .ab.can .ring::before {
+    content: ""; position: absolute; inset: -9px; border-radius: 50%;
+    background: conic-gradient(from 0deg, #3d4c6d 0 10deg, transparent 10deg 45deg, #3d4c6d 45deg 55deg, transparent 55deg 90deg,
+      #3d4c6d 90deg 100deg, transparent 100deg 135deg, #3d4c6d 135deg 145deg, transparent 145deg 180deg,
+      #3d4c6d 180deg 190deg, transparent 190deg 225deg, #3d4c6d 225deg 235deg, transparent 235deg 270deg,
+      #3d4c6d 270deg 280deg, transparent 280deg 315deg, #3d4c6d 315deg 325deg, transparent 325deg);
+    -webkit-mask: radial-gradient(circle, transparent 46px, #000 47px);
+            mask: radial-gradient(circle, transparent 46px, #000 47px);
+  }
+  .ab.can .ring::after {
+    content: ""; position: absolute; inset: -1px; border-radius: 50%; border: 3px solid #4b5c82;
+  }
+  .ab.can.unlockable .ring::after { border-color: var(--purple); box-shadow: 0 0 14px rgba(176,124,242,.55); }
+  .ab.can.upgradable .ring::after { border-color: var(--ap); box-shadow: 0 0 14px rgba(143,220,106,.45); }
+  .ab.can:hover .disc { background: #fffaf0; }
+  .ab.can .next { color: var(--text); }
+  .ab.can.unlockable .next { color: var(--purple); }
+  .ab.can.upgradable .next { color: var(--ap); }
+
+  /* not enough AP: greyed out */
+  .ab.short .disc { background: #8d8a84; opacity: .55; }
+  .ab.short .next { color: #c0604e; }
+
+  /* ---------- Ability Point Order grid ---------- */
+  .apo { display: flex; overflow-x: auto; }
+  .apo .icons { flex: 0 0 auto; width: 36px; background: var(--cream); display: grid; grid-template-rows: repeat(4, 34px); }
+  .apo .icons div { display: grid; place-items: center; overflow: hidden; }
+  .apo .icons .num { font: 800 17px/1 var(--font); color: var(--ink); }
+  .apo .grid { display: grid; grid-template-rows: repeat(4, 34px); grid-auto-flow: column; grid-auto-columns: 34px; }
+  .apo .grid > div { display: grid; place-items: center; }
+  .apo .grid > div.r0, .apo .grid > div.r2 { background: var(--row-a); }
+  .apo .grid > div.r1, .apo .grid > div.r3 { background: var(--row-b); }
+  .mark {
+    height: 25px; min-width: 25px; padding: 0 4px; border-radius: 4px; background: var(--cell);
+    display: inline-flex; align-items: center; justify-content: center; gap: 1px;
+    font: 800 13px var(--font); color: var(--grey); animation: pop .18s ease-out;
+  }
+  .mark svg { width: 13px; height: 13px; }
+  .mark.u svg { width: 15px; height: 15px; }
+  @keyframes pop { from { transform: scale(.4); opacity: 0; } }
+
+  /* ---------- boons ---------- */
+  .boons { display: grid; grid-template-columns: repeat(auto-fill, minmax(30px, 1fr)); gap: 3px; }
+  .boon { font: 700 12px/1 var(--font); text-align: center; padding: 7px 0; border-radius: 3px; color: #4a5468; background: var(--row-a); }
+  .boon.done { color: var(--text); background: #2a3449; }
+  .boon.u { box-shadow: inset 0 -2px 0 var(--purple); }
+  .boon.done.u { background: #3b2f57; }
+  .boon.cur { outline: 2px solid var(--souls); outline-offset: 1px; }
+  .legend { font-size: 12px; color: var(--muted); margin-top: 10px; }
+  .legend span { display: inline-block; width: 10px; height: 10px; border-radius: 2px; vertical-align: -1px; margin: 0 6px 0 14px; }
+  .legend span:first-child { margin-left: 0; }
+
+  @media (max-width: 600px) {
+    .hud { gap: 10px; }
+    .ab { width: 74px; }
+    .ab .ring { width: 66px; height: 66px; }
+    .ab.can .ring::before { -webkit-mask: radial-gradient(circle, transparent 37px, #000 38px); mask: radial-gradient(circle, transparent 37px, #000 38px); }
+    .hint { display: none; }
+  }
+</style>
+</head>
+<body>
+<main>
+  <section class="panel">
+    <div class="stats">
+      <div class="stat"><div class="k">Boon</div><div class="v" id="level">0</div></div>
+      <div class="stat souls"><div class="k">Souls</div><div class="v" id="souls">600</div></div>
+      <div class="stat ap"><div class="k">Ability points</div><div class="v" id="ap">0</div></div>
+      <div class="stat unl"><div class="k">Unlocks</div><div class="v" id="unlocks">1</div></div>
+      <div class="bar">
+        <div class="track"><div class="fill" id="fill"></div></div>
+        <div class="lbl"><span id="xpl"></span><span id="xpn"></span></div>
+      </div>
+    </div>
+  </section>
+
+  <div class="controls">
+    <button class="btn primary" id="levelUp">Level Up</button>
+    <button class="btn" id="reset">Reset</button>
+    <span class="hint"><kbd>SPACE</kbd> level up &nbsp; <kbd>1</kbd>–<kbd>4</kbd> assign &nbsp; <kbd>R</kbd> reset</span>
+  </div>
+
+  <section class="panel">
+    <div class="hud" id="hud"></div>
+  </section>
+
+  <section class="panel">
+    <h2 class="ptitle">Ability Point Order <small id="apsum"></small></h2>
+    <div class="apo">
+      <div class="icons" id="apoIcons"></div>
+      <div class="grid" id="apoGrid"></div>
+    </div>
+  </section>
+
+  <section class="panel">
+    <h2 class="ptitle">Boons</h2>
+    <div class="boons" id="boons"></div>
+    <div class="legend"><span style="background:#3b2f57;box-shadow:inset 0 -2px 0 var(--purple)"></span>Ability unlock<span style="background:#2a3449"></span>+1 ability point</div>
+  </section>
+</main>
+
+<script>
+  // Cumulative souls for boon levels 0..35 (deadlock.wiki/Boon).
+  const SOULS = [600, 800, 1100, 1500, 2000, 2600, 3200, 3800, 4500, 5200, 5900, 6600, 7400, 8200,
+    9000, 9800, 10700, 11600, 12500, 13400, 14400, 15500, 16700, 18000, 19500, 21200, 23100,
+    25200, 27500, 30000, 32700, 35600, 38700, 42000, 45500, 49200];
+  const MAX = SOULS.length - 1;
+  const UNLOCK_LEVELS = { 0: "normal", 2: "normal", 4: "normal", 7: "ult" };
+  const COST = [1, 2, 5];
+  const STEPS = 16; // 4 unlocks + 4 abilities x 3 tiers
+
+  // Diamond marks as used in the in-game Ability Point Order grid.
+  const UNLOCK_MARK = '<svg viewBox="0 0 16 16"><path d="M8 1.5 14.5 8 8 14.5 1.5 8z" fill="none" stroke="#b07cf2" stroke-width="2"/><path d="M8.8 4.5 5.8 8.6h2.1l-.6 2.9 3-4.1H8.2z" fill="#b07cf2"/></svg>';
+  const UPG_MARK = '<svg viewBox="0 0 16 16"><path d="M8 2 14 8 8 14 2 8z" fill="none" stroke="#c9c2b4" stroke-width="2"/></svg>';
+
+  const ABILITIES = [
+    { key: "1", name: "Ability 1" },
+    { key: "2", name: "Ability 2" },
+    { key: "3", name: "Ability 3" },
+    { key: "4", name: "Ultimate", ult: true },
+  ];
+  const art = i => `<span class="num">${ABILITIES[i].key}</span>`;
+
+  let s;
+  function reset() {
+    s = {
+      level: 0,
+      ap: 0,
+      normalUnlocks: 1, // boon 0 (600 souls) gives the first unlock
+      ultUnlocks: 0,
+      tiers: [-1, -1, -1, -1], // -1 locked, 0 unlocked, 1..3 upgrade tier
+      order: [],
+    };
+    render();
+  }
+
+  function levelUp() {
+    if (s.level >= MAX) return;
+    s.level++;
+    const u = UNLOCK_LEVELS[s.level];
+    if (u === "normal") s.normalUnlocks++;
+    else if (u === "ult") s.ultUnlocks++;
+    else s.ap++;
+    render();
+  }
+
+  function action(i) {
+    const t = s.tiers[i];
+    if (t === -1) return (ABILITIES[i].ult ? s.ultUnlocks : s.normalUnlocks) > 0 ? { kind: "unlock" } : null;
+    if (t >= 3) return null;
+    return s.ap >= COST[t] ? { kind: "upgrade", cost: COST[t] } : null;
+  }
+
+  function assign(i) {
+    const act = action(i);
+    if (!act) return;
+    if (act.kind === "unlock") {
+      ABILITIES[i].ult ? s.ultUnlocks-- : s.normalUnlocks--;
+      s.tiers[i] = 0;
+      s.order.push({ i, tier: 0, level: s.level });
+    } else {
+      s.ap -= act.cost;
+      s.tiers[i]++;
+      s.order.push({ i, tier: s.tiers[i], level: s.level });
+    }
+    render();
+  }
+
+  function nextText(i) {
+    const a = ABILITIES[i], t = s.tiers[i];
+    if (t === -1) {
+      if (a.ult && s.level < 7) return "Boon 7";
+      return action(i) ? "Unlock" : "Locked";
+    }
+    if (t >= 3) return "Max";
+    return `T${t + 1} · ${COST[t]} AP`;
+  }
+
+  const $ = id => document.getElementById(id);
+
+  function render() {
+    if (!s) return;
+    $("level").textContent = s.level;
+    $("souls").textContent = SOULS[s.level].toLocaleString();
+    $("ap").textContent = s.ap;
+    $("unlocks").textContent = s.normalUnlocks + s.ultUnlocks;
+    $("fill").style.width = (s.level / MAX * 100) + "%";
+    $("xpl").textContent = `Boon ${s.level} / ${MAX}`;
+    $("xpn").textContent = s.level < MAX ? `Next: ${SOULS[s.level + 1].toLocaleString()}` : "Max";
+    $("levelUp").disabled = s.level >= MAX;
+
+    $("hud").innerHTML = ABILITIES.map((a, i) => {
+      const t = s.tiers[i], act = action(i);
+      const cls = ["ab", t === -1 && "locked", act && "can", act && (act.kind === "unlock" ? "unlockable" : "upgradable"),
+        t >= 0 && t < 3 && !act && "short"].filter(Boolean).join(" ");
+      const tiers = [1, 2, 3].map(k => `<i class="${t >= k ? "on" : ""}"></i>`).join("");
+      return `<button class="${cls}" data-i="${i}" title="${a.name}">
+        <div class="ring"><div class="disc">${art(i)}</div></div>
+        <div class="tiers">${tiers}</div>
+        <div class="next">${nextText(i)}</div>
+      </button>`;
+    }).join("");
+
+    $("apoIcons").innerHTML = ABILITIES.map((_, i) => `<div>${art(i)}</div>`).join("");
+    const cells = [];
+    for (let c = 0; c < Math.max(STEPS, s.order.length); c++) {
+      const o = s.order[c];
+      for (let r = 0; r < 4; r++) {
+        let inner = "";
+        if (o && o.i === r) {
+          inner = o.tier === 0
+            ? `<span class="mark u" title="Unlock · boon ${o.level}">${UNLOCK_MARK}</span>`
+            : `<span class="mark" title="Tier ${o.tier} (${COST[o.tier - 1]} AP) · boon ${o.level}">${UPG_MARK}${o.tier}</span>`;
+        }
+        cells.push(`<div class="r${r}">${inner}</div>`);
+      }
+    }
+    $("apoGrid").innerHTML = cells.join("");
+    const spent = s.tiers.reduce((n, t) => n + COST.slice(0, Math.max(t, 0)).reduce((x, y) => x + y, 0), 0);
+    $("apsum").textContent = `${spent} AP spent · ${s.ap} unspent`;
+
+    $("boons").innerHTML = SOULS.map((_, l) => {
+      const u = l in UNLOCK_LEVELS;
+      return `<div class="boon ${l <= s.level ? "done" : ""} ${u ? "u" : ""} ${l === s.level ? "cur" : ""}"
+        title="Boon ${l} · ${SOULS[l].toLocaleString()} souls · ${u ? (UNLOCK_LEVELS[l] === "ult" ? "ultimate unlock" : "ability unlock") : "+1 AP"}">${l}</div>`;
+    }).join("");
+  }
+
+  $("hud").addEventListener("click", e => {
+    const b = e.target.closest(".ab");
+    if (b) assign(+b.dataset.i);
+  });
+  $("levelUp").addEventListener("click", levelUp);
+  $("reset").addEventListener("click", reset);
+  document.addEventListener("keydown", e => {
+    if (e.key === " ") { e.preventDefault(); levelUp(); }
+    else if (e.repeat) return;
+    else if (e.key >= "1" && e.key <= "4") assign(+e.key - 1);
+    else if (e.key === "r" || e.key === "R") reset();
+  });
+
+  reset();
+</script>
+</body>
+</html>
